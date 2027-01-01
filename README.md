@@ -1,6 +1,6 @@
 # Study Audio
 
-日英対訳CSVから、和訳 → 0.8秒 → 米国英語 → 1.5秒の順で聴けるMP3を作ります。CPUで合成し、外部の音声合成・翻訳APIは使いません。すべてプロジェクトルートで実行します。
+日英対訳CSVから、和訳 → 0.8秒 → 米国英語 → 1.5秒の順で聴けるMP3を作ります。既定では日英ともローカルCPUで合成します。build で明示的に選んだ場合のみ、英語に Amazon Polly または OpenAI API を使います。すべてプロジェクトルートで実行します。
 
 ## 初回導入（Apple Silicon Mac、要ネット接続）
 
@@ -19,7 +19,59 @@ Python 3.12 を使用する場合は、`poetry env use` に `python3.12` の実�
 
 prepare は FFmpeg の libmp3lame と eSpeak NG を確認し、Kokoro v1.0 の重み・設定・話者を .models/、UniDic と en_core_web_sm 3.8.0 を仮想環境に導入します。最後に別プロセスで日英の短文を合成します。仮想環境の再作成後は再実行してください。標準話者は jf_alpha と af_heart。変更する場合は prepare と build の両方に同じ指定（例 `--ja-voice jm_kumo --en-voice am_michael`）を付けます。
 
-## 試聴と生成（準備後はネット接続不要）
+## 英語だけ Amazon Polly Neural で生成する（任意・従量課金）
+
+通常の prepare 後、AWS CLI v2 と `polly:SynthesizeSpeech` 権限のある認証プロファイルを使います。追加の Python パッケージは不要です。CLI 未導入なら `brew install awscli` を実行してください。
+
+```bash
+export AWS_PROFILE=personal  # 自分のプロファイル名に変更
+export AWS_REGION=ap-northeast-1
+aws sts get-caller-identity
+
+# 同じ3問を米国英語の2話者で比較
+for voice in Joanna Matthew; do
+  poetry run python -m study_audio build sample.csv --limit 3 \
+    --en-engine polly --en-voice "$voice" --out "preview/polly-$voice"
+done
+afplay preview/polly-Joanna/all.mp3
+afplay preview/polly-Matthew/all.mp3
+
+# 手元の教材を全問生成
+poetry run python -m study_audio build data/TOEFL_100_CORE_PHRASES.csv \
+  --en-engine polly --en-voice Joanna --mode recall --repeat-en 2 \
+  --out output/toefl-polly
+```
+
+- `--en-engine polly` の既定は Joanna。日本語は Kokoro のままです。リージョンは AWS_REGION、AWS_DEFAULT_REGION、東京の順で決定します。
+- 外部送信できる教材でのみ使用してください。未生成の英文を一時ファイル経由で AWS CLI に渡します。CLI の履歴記録やデバッグログは無効にしてください。3,000文字を超える英文は句読点や空白で分割します。
+- [Polly Neural](https://docs.aws.amazon.com/polly/latest/dg/NTTS-main.html) の [16 kHz PCM](https://docs.aws.amazon.com/polly/latest/dg/API_SynthesizeSpeech.html) を FFmpeg で24 kHzに変換します。速度変更はローカル処理です。キャッシュは変換後なので、速度・話者・英文を変えると再課金の対象です。反復・間隔の変更では再合成しません。
+- 接続失敗時はネットワークと上記の STS コマンドで認証を確認します。ログイン期限切れなら利用中の認証方式で再ログインしてください。権限エラーなら対象プロファイルに `polly:SynthesizeSpeech` が許可されているか確認してください。失敗時の自動再試行はありません。再実行時は完成済みの WAV を再利用します。
+
+## 英語だけ OpenAI で生成する（任意・従量課金）
+
+[OpenAI の提供終了予定](https://developers.openai.com/api/docs/deprecations)によると、`gpt-4o-mini-tts` は2027年1月6日に終了予定です。以降も既存のキャッシュから再出力できます。新規合成できない場合は `--en-engine openai` と OpenAI 用の話者指定を外すと、ローカルの Kokoro を使えます。自動で別モデルには切り替えません。
+
+通常の prepare を済ませた後、Mac の zsh で次を実行します。キーは入力中に表示されず、コマンド履歴にも含まれません。API 側の課金設定が必要です。キーをCSVやソースコードに書かないでください。
+
+```zsh
+read -rs 'OPENAI_API_KEY?OpenAI API key: '; echo
+export OPENAI_API_KEY
+poetry run python -m study_audio build data/TOEFL_100_CORE_PHRASES.csv \
+  --en-engine openai --limit 3 --out output/toefl-preview
+afplay output/toefl-preview/all.mp3
+
+# 全問を英作文練習用に出力
+poetry run python -m study_audio build data/TOEFL_100_CORE_PHRASES.csv \
+  --en-engine openai --mode recall --repeat-en 2 --out output/toefl-recall
+unset OPENAI_API_KEY
+```
+
+- 未生成の en 欄だけを固定の読み上げ指示・話者・速度とともに [Speech API](https://developers.openai.com/api/reference/resources/audio/subresources/speech/methods/create) に送ります。日本語はローカルの Kokoro のままです。外部送信できる教材に限って使用してください。
+- 既定話者は marin。別の声は `--en-voice cedar` などで指定します。話者・速度・英文・モデル・読み上げ指示の変更は新たな合成の対象です。反復や無音の変更では再課金されません。試聴と全問生成も同じキャッシュを使います。
+- API の24 kHz PCMを .cache/wav/ に保存します。全件キャッシュ済みならキーも通信も不要です。キャッシュ削除で再課金が発生し得ます。
+- 401 はキー、403 は権限、429 は API 残高や利用制限を確認します。通信失敗時は自動再試行しません。長文は分割送信するため、途中失敗後の再実行で同じ行の一部が再課金される場合があります。
+
+## Kokoro で試聴と生成（準備後はネット接続不要）
 
 ```bash
 poetry run python -m study_audio build sample.csv --limit 3 --out preview
@@ -50,7 +102,7 @@ ja と en は必須。chapter は章別のときだけ必須。日本語の読�
 
 - Python の版が違う場合は `poetry env info` と env use の指定を確認します。名前解決に失敗した場合は導入時のネット接続とDNSを確認してください。
 - `ffmpeg -hide_banner -encoders | grep libmp3lame`、`ffprobe -version`、`espeak-ng --version` が失敗する場合は Homebrew の導入と PATH を確認します。
-- 辞書・話者不足なら話者名を一覧で確認し prepare を再実行します。オフラインの初期化確認は `poetry run python -m study_audio check`。build は HF_HUB_OFFLINE を設定し、Python の接続・名前解決を抑止します。OS全体の通信遮断にはWi-Fi等も切ってください。
+- 辞書・話者不足なら話者名を一覧で確認し prepare を再実行します。オフラインの初期化確認は `poetry run python -m study_audio check`。既定の build は HF_HUB_OFFLINE を設定し、Python の接続・名前解決を抑止します。OS全体の通信遮断にはWi-Fi等も切ってください。
 - 合成エラーでは該当行の句読点や読みを確認してください。長い文には句読点を補います。キャッシュ破損時は .cache/wav を別名に移して再生成します。
 
 ## 検証と構成

@@ -1,3 +1,5 @@
+from . import openai_engine, polly_engine
+
 import csv
 import hashlib
 import json
@@ -65,10 +67,15 @@ def encode(path, blocks):
         os.replace(temp, path)
 
 
-def cached(cache, synth, row, lang, voice, speed):
+def cached(cache, synth, row, lang, voice, speed, engine="kokoro"):
     text = row[lang]
     key = [text, lang, voice, speed, "Kokoro-82M-v1.0", "kokoro/misaki-0.9.4",
            "spacy-3.8.7-sm-3.8.0", "pcm-v1"]
+    if engine == "polly":
+        key = [text, lang, voice, speed, engine, polly_engine.CACHE_VERSION]
+    if engine == "openai":
+        key = [text, lang, voice, speed, engine, openai_engine.MODEL,
+               openai_engine.INSTRUCTIONS, "pcm-v1"]
     path = cache / (hashlib.sha256(json.dumps(key).encode()).hexdigest() + ".wav")
     try:
         if not path.exists():
@@ -88,6 +95,8 @@ def cached(cache, synth, row, lang, voice, speed):
             if not n or w.getparams()[:3] != (1, 2, RATE) or path.stat().st_size != 44 + n*2:
                 raise ValueError
             return path, n / RATE
+    except (openai_engine.SpeechError, polly_engine.SpeechError) as exc:
+        raise type(exc)(f"{row['line']}行 {lang}: {exc}") from None
     except Exception:
         raise ValueError(f"{row['line']}行 {lang}: 合成失敗・長文・音声欠落またはキャッシュ異常") from None
 
@@ -102,7 +111,7 @@ def blocks(rows, args, synth, cache):
     cache.mkdir(parents=True, exist_ok=True)
     for row in rows:
         ja, _ = cached(cache, synth, row, "ja", args.ja_voice, args.ja_speed)
-        en, duration = cached(cache, synth, row, "en", args.en_voice, args.en_speed)
+        en, duration = cached(cache, synth, row, "en", args.en_voice, args.en_speed, args.en_engine)
         gap = args.gap
         if gap is None:
             gap = .8 if args.mode == "listen" else min(12, max(3, 1.2 * duration))

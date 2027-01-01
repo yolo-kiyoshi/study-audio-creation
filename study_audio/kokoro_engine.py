@@ -4,13 +4,15 @@ import subprocess
 import sys
 from pathlib import Path
 
+from .openai_engine import connecting
+
 ROOT = Path(".models")
 REPO = "hexgrad/Kokoro-82M"
 WEIGHTS = "kokoro-v1_0.pth"
 
 
 def offline(event, args):
-    if event in ("socket.connect", "socket.getaddrinfo"):
+    if not connecting.get() and event in ("socket.connect", "socket.getaddrinfo"):
         raise OSError("オフライン実行中")
 
 
@@ -20,6 +22,8 @@ def initialize(args):
         os.environ.update(HF_HUB_OFFLINE="1", TRANSFORMERS_OFFLINE="1")
         sys.addaudithook(offline)
     voices = {"ja": args.ja_voice, "en": args.en_voice}
+    if getattr(args, "en_engine", "kokoro") != "kokoro":
+        del voices["en"]
     files = ["config.json", WEIGHTS, *(f"voices/{v}.pt" for v in voices.values())]
     if "libmp3lame" not in subprocess.check_output(
             ["ffmpeg", "-hide_banner", "-encoders"], text=True):
@@ -52,9 +56,9 @@ def initialize(args):
     model = KModel(repo_id=REPO, config=str(ROOT / "config.json"),
                    model=str(ROOT / WEIGHTS)).to("cpu").eval()
     pipes = {k: KPipeline(lang_code=code, repo_id=REPO, model=model, device="cpu")
-             for k, code in (("ja", "j"), ("en", "a"))}
+             for k, code in (("ja", "j"), ("en", "a")) if k in voices}
     from misaki.espeak import EspeakFallback
-    if not isinstance(pipes["en"].g2p.fallback, EspeakFallback):
+    if "en" in pipes and not isinstance(pipes["en"].g2p.fallback, EspeakFallback):
         raise ValueError("eSpeak NG の初期化失敗")
 
     def synth(lang, text, voice, speed):

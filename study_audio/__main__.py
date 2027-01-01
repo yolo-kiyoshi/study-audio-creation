@@ -3,8 +3,12 @@ import math
 import re
 from pathlib import Path
 
+from . import openai_engine, polly_engine
+
 from .core import blocks, encode, groups, read_rows
 from .kokoro_engine import initialize
+
+ENGLISH = {"openai": openai_engine, "polly": polly_engine}
 
 
 def parse(argv=None):
@@ -13,7 +17,9 @@ def parse(argv=None):
     for cmd in ("prepare", "check", "build"):
         p = sub.add_parser(cmd)
         p.add_argument("--ja-voice", default="jf_alpha")
-        p.add_argument("--en-voice", default="af_heart")
+        p.add_argument("--en-voice")
+    p.add_argument("--en-engine", choices=["kokoro", *ENGLISH], default="kokoro",
+                   help="polly / openai は未生成の英文のみ有料APIに送信します")
     p.add_argument("csv", type=Path)
     p.add_argument("--out", type=Path, default=Path("output"))
     p.add_argument("--limit", type=int)
@@ -25,7 +31,13 @@ def parse(argv=None):
     p.add_argument("--ja-speed", type=float, default=1.)
     p.add_argument("--en-speed", type=float, default=1.)
     a = parser.parse_args(argv)
+    if a.en_voice is None:
+        a.en_voice = {"openai": "marin", "polly": "Joanna", "kokoro": "af_heart"}[a.en_engine]
     for lang, code in (("ja", "j"), ("en", "a")):
+        if lang == "en" and a.en_engine in ENGLISH:
+            if a.en_voice not in ENGLISH[a.en_engine].VOICES:
+                parser.error("--en-voice は " + ", ".join(ENGLISH[a.en_engine].VOICES))
+            continue
         if not re.fullmatch(code + "[fm]_[a-z0-9_]+", getattr(a, lang+"_voice")):
             parser.error(f"--{lang}-voice の言語または形式が不正です")
     if a.command == "build":
@@ -46,7 +58,18 @@ def main():
     a = parse()
     if a.command == "build":
         rows = read_rows(a.csv, a.split == "chapter")[:a.limit]
-    synth = initialize(a)
+    if a.en_engine in ENGLISH:
+        local = None
+
+        def synth(lang, text, voice, speed):
+            nonlocal local
+            if lang == "en":
+                return ENGLISH[a.en_engine].synthesize(text, voice, speed)
+            if local is None:
+                local = initialize(a)
+            return local(lang, text, voice, speed)
+    else:
+        synth = initialize(a)
     if a.command == "check":
         for lang, sentence, voice in (("ja", "こんにちは。", a.ja_voice),
                                       ("en", "Hello there.", a.en_voice)):
@@ -63,6 +86,8 @@ def main():
 if __name__ == "__main__":
     try:
         main()
+    except (openai_engine.SpeechError, polly_engine.SpeechError) as exc:
+        raise SystemExit(str(exc))
     except UnicodeDecodeError:
         raise SystemExit("CSV は UTF-8 で保存してください")
     except Exception as exc:
