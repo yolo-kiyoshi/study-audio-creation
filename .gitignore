@@ -1,0 +1,11 @@
+.*
+!.gitignore
+__pycache__/
+*.csv
+!sample.csv
+*.mp3
+*.wav
+*.pt
+data/
+models/
+dist/

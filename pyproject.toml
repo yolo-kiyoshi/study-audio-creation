@@ -1,0 +1,23 @@
+[tool.poetry]
+name = "study-audio"
+version = "0.1.0"
+description = "Offline bilingual listening practice"
+authors = ["Study Audio"]
+[tool.poetry.dependencies]
+python = ">=3.11,<3.13"
+kokoro = "0.9.4"
+misaki = {version="0.9.4",extras=["en","ja"]}
+torch = "2.6.0"
+numpy = "2.0.2"
+transformers = "4.49.0"
+huggingface-hub = "0.29.3"
+spacy = "3.8.7"
+thinc = "8.3.4"
+unidic = "1.1.0"
+typer = "0.15.2"
+typer-slim = "0.15.2"
+[tool.poetry.group.dev.dependencies]
+pytest = "8.3.5"
+[build-system]
+requires = ["poetry-core"]
+build-backend = "poetry.core.masonry.api"
