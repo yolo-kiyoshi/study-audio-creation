@@ -101,3 +101,16 @@ def test_failed_encoder(tmp_path, monkeypatch):
         encode(path, [b"xx"])
     assert path.read_bytes() == b"previous"
     assert list(tmp_path.iterdir()) == [path]
+
+
+@pytest.mark.parametrize("size,count", [(5,20), (10,10)])
+def test_fixed_groups(size, count):
+    args = parse(["build", "input.csv", "--split", str(size)])
+    rows = list(range(1, 101))
+    files = list(groups(rows, args.split))
+    assert len(files) == count
+    assert files[0][0] == f"0001-{size:04}.mp3"
+    assert files[-1][0] == f"{101-size:04}-0100.mp3"
+    assert all(len(group) == size for _, group in files)
+    assert [row for _, group in files for row in group] == rows
+    assert list(groups(rows[:13], args.split))[-1] == ("0011-0013.mp3", [11, 12, 13])

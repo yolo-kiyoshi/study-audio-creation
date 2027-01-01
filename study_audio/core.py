@@ -128,6 +128,12 @@ def groups(rows, split):
     if split == "all":
         yield "all.mp3", rows
         return
+    if split in ("5", "10"):
+        size = int(split)
+        for start in range(0, len(rows), size):
+            end = min(start + size, len(rows))
+            yield f"{start+1:04}-{end:04}.mp3", rows[start:end]
+        return
     grouped = {}
     for index, row in enumerate(rows):
         key = row["chapter"] if split == "chapter" else index

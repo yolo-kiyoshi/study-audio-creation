@@ -47,6 +47,18 @@ poetry run python -m study_audio build data/TOEFL_100_CORE_PHRASES.csv \
 - [Polly Neural](https://docs.aws.amazon.com/polly/latest/dg/NTTS-main.html) の [16 kHz PCM](https://docs.aws.amazon.com/polly/latest/dg/API_SynthesizeSpeech.html) を FFmpeg で24 kHzに変換します。速度変更はローカル処理です。キャッシュは変換後なので、速度・話者・英文を変えると再課金の対象です。反復・間隔の変更では再合成しません。
 - 接続失敗時はネットワークと上記の STS コマンドで認証を確認します。ログイン期限切れなら利用中の認証方式で再ログインしてください。権限エラーなら対象プロファイルに `polly:SynthesizeSpeech` が許可されているか確認してください。失敗時の自動再試行はありません。再実行時は完成済みの WAV を再利用します。
 
+### TOEFL 100問の分割出力
+
+```bash
+./scripts/build-toefl-polly.sh 10  # 10問ずつ10本
+./scripts/build-toefl-polly.sh 5   # 5問ずつ20本
+./scripts/build-toefl-polly.sh     # 全問を1本
+```
+
+日本語はKokoro、英語はPolly NeuralのJoannaです。AWS_PROFILE未設定時はpersonalを使います。
+出力先は `output/TOEFL_100_CORE_PHRASES/` 配下です。10問なら `by-10/0001-0010.mp3`、5問なら `by-5/0001-0005.mp3` から始まり、全問なら `all.mp3` です。
+CSVの1行を1問として入力順に数え、最後の端数も出力します。分割数だけ変えても既存のWAVを再利用します。他の教材にも build の `--split 5` または `--split 10` を使えます。
+
 ## 英語だけ OpenAI で生成する（任意・従量課金）
 
 [OpenAI の提供終了予定](https://developers.openai.com/api/docs/deprecations)によると、`gpt-4o-mini-tts` は2027年1月6日に終了予定です。以降も既存のキャッシュから再出力できます。新規合成できない場合は `--en-engine openai` と OpenAI 用の話者指定を外すと、ローカルの Kokoro を使えます。自動で別モデルには切り替えません。

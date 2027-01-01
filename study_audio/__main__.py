@@ -24,7 +24,8 @@ def parse(argv=None):
     p.add_argument("--out", type=Path, default=Path("output"))
     p.add_argument("--limit", type=int)
     p.add_argument("--mode", choices=["listen", "recall"], default="listen")
-    p.add_argument("--split", choices=["all", "chapter", "row"], default="all")
+    p.add_argument("--split", choices=["all", "chapter", "row", "5", "10"], default="all",
+                   help="5 または 10 を指定すると、CSVの指定問数ごとに分割します")
     p.add_argument("--gap", type=float)
     p.add_argument("--after", type=float, default=1.5)
     p.add_argument("--repeat-en", type=int, default=1)
